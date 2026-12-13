@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>OBS 원격 제어</title>
+<style>
+:root{--bg:#e8ecef;--panel:#fff;--line:#d3dae0;--ink:#1b2733;--mute:#66768a;--acc:#2f5bea;--acc2:#e4ebff;--red:#d93a3a;--r:12px}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.45 Pretendard,"Noto Sans KR","Apple SD Gothic Neo",system-ui,sans-serif;padding-top:env(safe-area-inset-top)}
+button,input,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:var(--panel);border-radius:10px;min-height:46px;padding:0 16px;cursor:pointer}
+button:active{transform:scale(.98)}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.wrap{max-width:720px;margin:0 auto;padding:16px 16px 96px}
+h1{font-size:1.3rem;margin:0 0 4px}
+.sub{color:var(--mute);margin:0 0 20px;font-size:.92rem}
+label{display:block;font-weight:600;margin:14px 0 6px}
+input[type=text],input[type=password],textarea{width:100%;border:1px solid var(--line);border-radius:10px;padding:12px;background:var(--panel)}
+.chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin-top:14px}
+.chk input{margin-top:5px;width:18px;height:18px}
+.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700;width:100%;margin-top:18px}
+.err{color:var(--red);min-height:1.4em;margin-top:12px}
+#app{display:none}
+header{display:flex;align-items:center;gap:8px;margin-bottom:14px}
+header h1{flex:1;margin:0}
+.badge{font-size:.8rem;font-weight:700;padding:3px 10px;border-radius:99px;background:var(--red);color:#fff;display:none}
+.tab{display:none}.tab.on{display:block}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+.scene{min-height:64px;text-align:left;font-weight:600;word-break:break-word}
+.scene.cur{background:var(--acc);border-color:var(--acc);color:#fff}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:10px}
+.row{display:flex;align-items:center;gap:12px}
+.row .nm{flex:1;min-width:0;word-break:break-word}
+.sw{width:50px;height:28px;accent-color:var(--acc)}
+.vol{width:100%;accent-color:var(--acc);margin:10px 0 0;height:28px}
+.db{color:var(--mute);font-size:.85rem;min-width:64px;text-align:right}
+.mute.on{background:var(--red);border-color:var(--red);color:#fff}
+.big{width:100%;min-height:64px;font-weight:700;font-size:1.05rem;margin-bottom:10px}
+.big.live{background:var(--red);border-color:var(--red);color:#fff}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:16px 10px}
+.stat{text-align:center}.stat b{display:block;font-size:1.1rem;word-break:break-all}.stat span{color:var(--mute);font-size:.82rem}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.two .big{margin-bottom:0}
+.pvbox{position:relative;width:100%;aspect-ratio:16/9;background:#14202b;border-radius:var(--r);overflow:hidden;display:flex;align-items:center;justify-content:center}
+.pvbox img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:none}
+.pvbox span{color:#9fb2c4;padding:0 16px;text-align:center}
+.pvcap{color:var(--mute);font-size:.88rem;margin:8px 2px 14px}
+pre{background:#14202b;color:#d9e6f2;border-radius:10px;padding:12px;overflow:auto;max-height:320px;font-size:.84rem;white-space:pre-wrap;word-break:break-all}
+.empty{color:var(--mute);padding:18px 4px}
+nav{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);display:flex;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;min-height:58px;background:none;color:var(--mute);font-size:.9rem}
+nav button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 3px 0 var(--acc)}
+#toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 16px;border-radius:10px;display:none;max-width:90%;z-index:9}
+@media (prefers-reduced-motion:reduce){button:active{transform:none}}
+</style>
+</head>
+<body>
+<div class="wrap" id="login">
+  <h1>OBS 원격 제어</h1>
+  <p class="sub">OBS의 웹소켓 주소를 입력하면 이 화면에서 OBS를 조작할 수 있어요.</p>
+  <label for="url">웹소켓 주소</label>
+  <input type="text" id="url" placeholder="ws://192.168.0.10:4455" inputmode="url" autocapitalize="off" autocomplete="off">
+  <label for="pw">비밀번호</label>
+  <input type="password" id="pw" placeholder="OBS에 설정한 서버 비밀번호" autocomplete="off">
+  <label class="chk"><input type="checkbox" id="relay"><span>이 서버를 거쳐서 연결<br><small style="color:var(--mute)">이 페이지가 https일 때 ws:// 주소로 연결하려면 필요해요.</small></span></label>
+  <button class="primary" id="go">연결</button>
+  <div class="err" id="msg" role="status"></div>
+</div>
+
+<div class="wrap" id="app">
+  <header>
+    <h1>OBS</h1>
+    <span class="badge" id="bLive">LIVE</span>
+    <span class="badge" id="bRec">REC</span>
+    <button id="bye">연결 해제</button>
+  </header>
+
+  <section class="tab on" id="t-main">
+    <div class="pvbox"><img id="pv" alt="라이브 프리뷰"><span id="pvmsg">프리뷰를 불러오는 중…</span></div>
+    <div class="pvcap" id="pvcap"></div>
+    <div class="two">
+      <button class="big" id="bStream">방송 시작</button>
+      <button class="big" id="bRecord">녹화 시작</button>
+    </div>
+    <div class="two" style="margin-top:10px">
+      <button id="bPause">녹화 일시정지</button>
+      <button id="bVcam">가상 카메라</button>
+      <button id="bRb">리플레이 버퍼 켜기/끄기</button>
+      <button id="bSave">리플레이 저장</button>
+    </div>
+    <div class="card" style="margin-top:14px"><div class="stats">
+      <div class="stat"><b id="sStream">-</b><span>방송</span></div>
+      <div class="stat"><b id="sRecord">-</b><span>녹화</span></div>
+      <div class="stat"><b id="sCpu">-</b><span>CPU</span></div>
+      <div class="stat"><b id="sFps">-</b><span>FPS</span></div>
+      <div class="stat"><b id="sMem">-</b><span>메모리</span></div>
+      <div class="stat"><b id="sDrop">-</b><span>누락 프레임</span></div>
+      <div class="stat"><b id="sRender">-</b><span>렌더 시간</span></div>
+      <div class="stat"><b id="sNet">-</b><span>네트워크 혼잡도</span></div>
+      <div class="stat"><b id="sDisk">-</b><span>남은 디스크</span></div>
+    </div></div>
+  </section>
+  <section class="tab" id="t-scenes"><div class="grid" id="scenes"></div></section>
+  <section class="tab" id="t-items"><p class="sub" id="curName"></p><div id="items"></div></section>
+  <section class="tab" id="t-audio"><div id="audio"></div></section>
+  <section class="tab" id="t-adv">
+    <p class="sub">OBS WebSocket의 모든 요청을 직접 보낼 수 있어요. 필터, 전환 효과, 스튜디오 모드, 설정 변경도 여기서 가능해요.</p>
+    <label for="rtype">요청 이름</label>
+    <input type="text" id="rtype" list="rlist" placeholder="예: GetVersion" autocapitalize="off" autocomplete="off">
+    <datalist id="rlist"></datalist>
+    <label for="rdata">요청 데이터 (JSON)</label>
+    <textarea id="rdata" rows="4" placeholder='{"sceneName":"장면"}'></textarea>
+    <button class="primary" id="rsend">보내기</button>
+    <pre id="rout">응답이 여기에 표시돼요.</pre>
+  </section>
+</div>
+
+<nav id="nav" style="display:none">
+  <button data-t="main" class="on">메인</button>
+  <button data-t="scenes">장면</button>
+  <button data-t="items">소스</button>
+  <button data-t="audio">오디오</button>
+  <button data-t="adv">고급</button>
+</nav>
+<div id="toast" role="alert"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let ws,pend={},rid=0,cur='',scenes=[],items=[],audio=[],S={},timer,ready=false,tt,ptimer,vh=360,pvBusy=false;
+
+/* ---------- SHA-256 (http 환경에서는 crypto.subtle을 쓸 수 없어 직접 구현) ---------- */
+function sha256(m){
+  const H=[],K=[];let pc=0;
+  for(let c=2;pc<64;c++){let p=1;for(let i=2;i*i<=c;i++)if(c%i==0){p=0;break}
+    if(p){if(pc<8)H[pc]=(Math.pow(c,.5)%1)*4294967296|0;K[pc++]=(Math.pow(c,1/3)%1)*4294967296|0}}
+  const l=m.length,n=((l+9+63)>>6)<<6,b=new Uint8Array(n);b.set(m);b[l]=128;
+  const dv=new DataView(b.buffer);dv.setUint32(n-4,(l*8)>>>0);dv.setUint32(n-8,Math.floor(l*8/4294967296));
+  const w=new Array(64);
+  for(let o=0;o<n;o+=64){
+    for(let i=0;i<16;i++)w[i]=dv.getInt32(o+i*4);
+    for(let i=16;i<64;i++){const a=w[i-15],c=w[i-2];
+      w[i]=(w[i-16]+((a>>>7|a<<25)^(a>>>18|a<<14)^(a>>>3))+w[i-7]+((c>>>17|c<<15)^(c>>>19|c<<13)^(c>>>10)))|0}
+    let [a,B,C,D,E,F,G,Q]=H;
+    for(let i=0;i<64;i++){
+      const t1=(Q+((E>>>6|E<<26)^(E>>>11|E<<21)^(E>>>25|E<<7))+((E&F)^(~E&G))+K[i]+w[i])|0;
+      const t2=(((a>>>2|a<<30)^(a>>>13|a<<19)^(a>>>22|a<<10))+((a&B)^(a&C)^(B&C)))|0;
+      Q=G;G=F;F=E;E=(D+t1)|0;D=C;C=B;B=a;a=(t1+t2)|0}
+    [a,B,C,D,E,F,G,Q].forEach((v,i)=>H[i]=(H[i]+v)|0);
+  }
+  const out=new Uint8Array(32),ov=new DataView(out.buffer);H.forEach((v,i)=>ov.setInt32(i*4,v));return out;
+}
+const u8=s=>new TextEncoder().encode(s);
+const b64=a=>btoa(String.fromCharCode(...a));
+
+/* ---------- OBS WebSocket v5 ---------- */
+function req(type,data){
+  return new Promise((res,rej)=>{
+    if(!ws||ws.readyState!==1)return rej(new Error('연결되어 있지 않아요'));
+    const id=String(++rid);pend[id]={res,rej};
+    ws.send(JSON.stringify({op:6,d:{requestType:type,requestId:id,requestData:data||{}}}));
+  });
+}
+function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(tt);tt=setTimeout(()=>e.style.display='none',2600)}
+const act=(type,data)=>req(type,data).catch(e=>toast(e.message));
+
+function connect(){
+  let url=$('#url').value.trim();const pw=$('#pw').value;
+  if(!url)return $('#msg').textContent='웹소켓 주소를 입력하세요.';
+  if(!/^wss?:\/\//.test(url))url='ws://'+url;
+  try{localStorage.setItem('obsUrl',url)}catch{}
+  const https=location.protocol==='https:';
+  const relay=$('#relay').checked||(https&&url.startsWith('ws://'));
+  const target=relay?(https?'wss':'ws')+'://'+location.host+'/relay?target='+encodeURIComponent(url):url;
+  $('#msg').textContent='연결 중…';ready=false;
+  try{ws=new WebSocket(target,'obswebsocket.json')}catch(e){return $('#msg').textContent='주소 형식이 올바르지 않아요.'}
+  ws.onmessage=e=>onMsg(JSON.parse(e.data),pw);
+  ws.onclose=e=>{
+    clearInterval(timer);clearInterval(ptimer);Object.values(pend).forEach(p=>p.rej(new Error('연결 끊김')));pend={};
+    $('#app').style.display='none';$('#nav').style.display='none';$('#login').style.display='block';
+    $('#msg').textContent=e.code===4009?'비밀번호가 맞지 않아요.':ready?'연결이 끊겼어요. 다시 연결해 주세요.':'연결하지 못했어요. 주소와 포트, OBS의 웹소켓 서버 설정을 확인하세요.';
+  };
+}
+function onMsg(m,pw){
+  const d=m.d;
+  if(m.op===0){
+    const idf={rpcVersion:1},a=d.authentication;
+    if(a)idf.authentication=b64(sha256(u8(b64(sha256(u8(pw+a.salt)))+a.challenge)));
+    ws.send(JSON.stringify({op:1,d:idf}));
+  }else if(m.op===2){ready=true;start()}
+  else if(m.op===5)onEvent(d);
+  else if(m.op===7){
+    const p=pend[d.requestId];if(!p)return;delete pend[d.requestId];
+    d.requestStatus.result?p.res(d.responseData||{}):p.rej(new Error(d.requestStatus.comment||('오류 '+d.requestStatus.code)));
+  }
+}
+async function start(){
+  $('#login').style.display='none';$('#app').style.display='block';$('#nav').style.display='flex';$('#msg').textContent='';
+  loadScenes();loadAudio();poll();timer=setInterval(poll,2000);
+  req('GetVideoSettings').then(v=>{vh=Math.round(640*v.baseHeight/v.baseWidth)}).catch(()=>{});
+  ptimer=setInterval(preview,700);preview();
+  req('GetVersion').then(v=>{$('#rlist').innerHTML=v.availableRequests.map(r=>`<option value="${esc(r)}">`).join('')}).catch(()=>{});
+}
+
+/* ---------- 장면 / 소스 ---------- */
+async function loadScenes(){
+  try{const r=await req('GetSceneList');cur=r.currentProgramSceneName;scenes=r.scenes.map(s=>s.sceneName).reverse();drawScenes();loadItems()}catch(e){toast(e.message)}
+}
+function drawScenes(){
+  $('#scenes').innerHTML=scenes.length?scenes.map(n=>`<button class="scene${n===cur?' cur':''}" data-n="${esc(n)}">${esc(n)}</button>`).join(''):'<div class="empty">장면이 없어요.</div>';
+  $('#curName').textContent='현재 장면: '+cur;$('#pvcap').textContent='프로그램 화면: '+cur;
+}
+async function loadItems(){
+  try{const r=await req('GetSceneItemList',{sceneName:cur});items=r.sceneItems.reverse();drawItems()}catch(e){toast(e.message)}
+}
+function drawItems(){
+  $('#items').innerHTML=items.length?items.map(i=>`<div class="card row"><span class="nm">${esc(i.sourceName)}</span><input class="sw" type="checkbox" data-id="${i.sceneItemId}" ${i.sceneItemEnabled?'checked':''} aria-label="${esc(i.sourceName)} 표시"></div>`).join(''):'<div class="empty">이 장면에는 소스가 없어요.</div>';
+}
+
+/* ---------- 오디오 ---------- */
+async function loadAudio(){
+  try{
+    const r=await req('GetInputList'),list=[];
+    await Promise.all(r.inputs.map(async i=>{
+      try{const v=await req('GetInputVolume',{inputName:i.inputName}),m=await req('GetInputMute',{inputName:i.inputName});
+        list.push({n:i.inputName,db:v.inputVolumeDb,mute:m.inputMuted})}catch{}}));
+    audio=list.sort((a,b)=>a.n.localeCompare(b.n));drawAudio();
+  }catch(e){toast(e.message)}
+}
+function drawAudio(){
+  $('#audio').innerHTML=audio.length?audio.map((a,i)=>`<div class="card" data-i="${i}"><div class="row"><span class="nm">${esc(a.n)}</span><span class="db">${fmtDb(a.db)}</span><button class="mute${a.mute?' on':''}">${a.mute?'음소거됨':'음소거'}</button></div><input class="vol" type="range" min="-100" max="0" step="0.5" value="${Math.max(-100,a.db)}" aria-label="${esc(a.n)} 볼륨"></div>`).join(''):'<div class="empty">오디오 입력이 없어요.</div>';
+}
+const fmtDb=v=>v<=-100?'-∞ dB':v.toFixed(1)+' dB';
+const audioCard=n=>[...document.querySelectorAll('#audio .card')].find(c=>audio[c.dataset.i]?.n===n);
+
+/* ---------- 방송 / 녹화 ---------- */
+async function poll(){
+  try{
+    const [s,r,st]=await Promise.all([req('GetStreamStatus'),req('GetRecordStatus'),req('GetStats')]);
+    $('#bLive').style.display=s.outputActive?'inline-block':'none';
+    $('#bRec').style.display=r.outputActive?'inline-block':'none';
+    $('#bStream').textContent=s.outputActive?`방송 종료 (${s.outputTimecode.split('.')[0]})`:'방송 시작';
+    $('#bStream').classList.toggle('live',s.outputActive);
+    $('#bRecord').textContent=r.outputActive?`녹화 종료 (${r.outputTimecode.split('.')[0]})`:'녹화 시작';
+    $('#bRecord').classList.toggle('live',r.outputActive);
+    $('#bPause').textContent=r.outputPaused?'녹화 이어하기':'녹화 일시정지';
+    $('#bPause').disabled=!r.outputActive;
+    const set=(id,v)=>$(id).textContent=v;
+    set('#sStream',s.outputReconnecting?'재연결 중':s.outputActive?'송출 중':'대기');
+    set('#sRecord',r.outputPaused?'일시정지':r.outputActive?'녹화 중':'대기');
+    set('#sCpu',st.cpuUsage.toFixed(1)+'%');
+    set('#sFps',st.activeFps.toFixed(1));
+    set('#sMem',Math.round(st.memoryUsage)+' MB');
+    set('#sDrop',st.outputSkippedFrames+' / '+st.outputTotalFrames);
+    set('#sRender',st.averageFrameRenderTime.toFixed(1)+' ms');
+    set('#sNet',s.outputActive?Math.round(s.outputCongestion*100)+'%':'-');
+    set('#sDisk',(st.availableDiskSpace/1024).toFixed(1)+' GB');
+  }catch{}
+}
+
+/* ---------- 라이브 프리뷰 ---------- */
+async function preview(){
+  if(pvBusy||!ready||!cur||document.hidden||!$('#t-main').classList.contains('on'))return;
+  pvBusy=true;
+  try{
+    const r=await req('GetSourceScreenshot',{sourceName:cur,imageFormat:'jpeg',imageWidth:640,imageHeight:vh,imageCompressionQuality:55});
+    $('#pv').src=r.imageData;$('#pv').style.display='block';$('#pvmsg').style.display='none';
+  }catch(e){$('#pv').style.display='none';$('#pvmsg').style.display='block';$('#pvmsg').textContent='프리뷰를 가져오지 못했어요: '+e.message}
+  pvBusy=false;
+}
+
+/* ---------- 이벤트 ---------- */
+function onEvent(d){
+  const t=d.eventType,e=d.eventData||{};
+  if(t==='CurrentProgramSceneChanged'){cur=e.sceneName;drawScenes();loadItems()}
+  else if(t==='SceneListChanged')loadScenes();
+  else if(['SceneItemEnableStateChanged','SceneItemCreated','SceneItemRemoved','SceneItemListReindexed'].includes(t)){if(e.sceneName===cur)loadItems()}
+  else if(['InputCreated','InputRemoved','InputNameChanged'].includes(t))loadAudio();
+  else if(t==='InputMuteStateChanged'){const c=audioCard(e.inputName);if(c){const a=audio[c.dataset.i];a.mute=e.inputMuted;const b=c.querySelector('.mute');b.classList.toggle('on',a.mute);b.textContent=a.mute?'음소거됨':'음소거'}}
+  else if(t==='InputVolumeChanged'){const c=audioCard(e.inputName);if(c){audio[c.dataset.i].db=e.inputVolumeDb;c.querySelector('.db').textContent=fmtDb(e.inputVolumeDb);const r=c.querySelector('.vol');if(document.activeElement!==r)r.value=Math.max(-100,e.inputVolumeDb)}}
+  else if(t==='StreamStateChanged'||t==='RecordStateChanged')poll();
+  else if(t==='ExitStarted')toast('OBS가 종료되고 있어요');
+}
+
+/* ---------- UI 이벤트 ---------- */
+$('#go').onclick=connect;
+$('#pw').onkeydown=$('#url').onkeydown=e=>{if(e.key==='Enter')connect()};
+$('#bye').onclick=()=>{ready=false;ws&&ws.close();$('#msg').textContent=''};
+$('#nav').onclick=e=>{const t=e.target.dataset.t;if(!t)return;
+  document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b===e.target));
+  document.querySelectorAll('.tab').forEach(s=>s.classList.toggle('on',s.id==='t-'+t));if(t==='main')preview()};
+$('#scenes').onclick=e=>{const n=e.target.dataset.n;if(n)act('SetCurrentProgramScene',{sceneName:n})};
+$('#items').onchange=e=>{const id=e.target.dataset.id;if(id)act('SetSceneItemEnabled',{sceneName:cur,sceneItemId:+id,sceneItemEnabled:e.target.checked})};
+let vt=0;
+$('#audio').addEventListener('input',e=>{if(!e.target.classList.contains('vol'))return;
+  const c=e.target.closest('.card'),a=audio[c.dataset.i],v=+e.target.value;a.db=v;c.querySelector('.db').textContent=fmtDb(v);
+  const now=Date.now();if(now-vt<60)return;vt=now;act('SetInputVolume',{inputName:a.n,inputVolumeDb:v})});
+$('#audio').addEventListener('change',e=>{if(!e.target.classList.contains('vol'))return;const a=audio[e.target.closest('.card').dataset.i];act('SetInputVolume',{inputName:a.n,inputVolumeDb:+e.target.value})});
+$('#audio').addEventListener('click',e=>{if(!e.target.classList.contains('mute'))return;act('ToggleInputMute',{inputName:audio[e.target.closest('.card').dataset.i].n})});
+$('#bStream').onclick=()=>act('ToggleStream');
+$('#bRecord').onclick=()=>act('ToggleRecord');
+$('#bPause').onclick=()=>act('ToggleRecordPause');
+$('#bVcam').onclick=()=>act('ToggleVirtualCam');
+$('#bRb').onclick=()=>act('ToggleReplayBuffer');
+$('#bSave').onclick=()=>act('SaveReplayBuffer');
+$('#rsend').onclick=async()=>{
+  const out=$('#rout');let data={};
+  try{data=$('#rdata').value.trim()?JSON.parse($('#rdata').value):{}}catch{return out.textContent='JSON 형식이 올바르지 않아요.'}
+  try{out.textContent=JSON.stringify(await req($('#rtype').value.trim(),data),null,2)}catch(e){out.textContent='오류: '+e.message}
+};
+try{$('#url').value=localStorage.getItem('obsUrl')||''}catch{}
+</script>
+</body>
+</html>
