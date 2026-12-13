@@ -25,7 +25,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px soli
 #login h1{font-size:1.25rem;margin:0 0 4px}
 #login .sub{color:var(--mute);margin:0 0 22px;font-size:.9rem}
 #login label{display:block;font-weight:600;margin:14px 0 6px;font-size:.92rem}
-#login input[type=text],#login input[type=password]{width:100%;border:1px solid var(--line);border-radius:10px;padding:13px;background:var(--card)}
+#login input[type=text],#login input[type=password],#login input[type=number]{width:100%;border:1px solid var(--line);border-radius:10px;padding:13px;background:var(--card)}
+.addrgrid{display:grid;grid-template-columns:2fr 1fr;gap:10px}
 .chk{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin-top:16px;color:var(--mute);font-size:.88rem}
 .chk input{margin-top:4px;width:18px;height:18px}
 .primary{background:var(--acc);border-color:var(--acc);color:#07111f;font-weight:700;width:100%;margin-top:20px}
@@ -118,11 +119,13 @@ nav button.on{color:var(--acc)}
 <div id="login">
   <h1>OBS 원격 제어</h1>
   <p class="sub">OBS의 웹소켓 주소를 입력하면 이 화면에서 OBS를 조작할 수 있어요.</p>
-  <label for="url">웹소켓 주소</label>
-  <input type="text" id="url" placeholder="ws://192.168.0.10:4455" inputmode="url" autocapitalize="off" autocomplete="off">
+  <label for="addr">주소 / 포트</label>
+  <div class="addrgrid">
+    <input type="text" id="addr" placeholder="192.168.0.10" autocapitalize="off" autocomplete="off">
+    <input type="number" id="port" placeholder="4455" inputmode="numeric">
+  </div>
   <label for="pw">비밀번호</label>
   <input type="password" id="pw" placeholder="OBS에 설정한 서버 비밀번호" autocomplete="off">
-  <label class="chk"><input type="checkbox" id="relay"><span>이 서버를 거쳐서 연결 — 이 페이지가 https일 때 ws:// 주소로 연결하려면 필요해요.</span></label>
   <button class="primary" id="go">연결</button>
   <div class="err" id="msg" role="status"></div>
 </div>
@@ -274,6 +277,9 @@ const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let ws,pend={},rid=0,cur='',scenes=[],items=[],audio=[],timer,ready=false,tt,ptimer,vh=360,pvBusy=false;
 
+// ★ 중계 Worker 주소 — 아래 안내에 맞게 배포한 뒤 여기에 본인 Worker 도메인을 넣으세요.
+const RELAY = 'wss://obs-relay.내계정.workers.dev/relay';
+
 function sha256(m){
   const H=[],K=[];let pc=0;
   for(let c=2;pc<64;c++){let p=1;for(let i=2;i*i<=c;i++)if(c%i==0){p=0;break}
@@ -308,15 +314,15 @@ function toast(t){const e=$('#toast');e.textContent=t;e.style.display='block';cl
 const act=(type,data)=>req(type,data).catch(e=>toast(e.message));
 
 function connect(){
-  let url=$('#url').value.trim();const pw=$('#pw').value;
-  if(!url)return $('#msg').textContent='웹소켓 주소를 입력하세요.';
-  if(!/^wss?:\/\//.test(url))url='ws://'+url;
-  try{localStorage.setItem('obsUrl',url)}catch{}
-  const https=location.protocol==='https:';
-  const relay=$('#relay').checked||(https&&url.startsWith('ws://'));
-  const target=relay?(https?'wss':'ws')+'://'+location.host+'/relay?target='+encodeURIComponent(url):url;
+  const addr=$('#addr').value.trim();
+  const port=$('#port').value.trim()||'4455';
+  const pw=$('#pw').value;
+  if(!addr)return $('#msg').textContent='주소를 입력하세요.';
+  const target='ws://'+addr+':'+port;
+  try{localStorage.setItem('obsAddr',addr);localStorage.setItem('obsPort',port)}catch{}
   $('#msg').textContent='연결 중…';ready=false;
-  try{ws=new WebSocket(target,'obswebsocket.json')}catch(e){return $('#msg').textContent='주소 형식이 올바르지 않아요.'}
+  const full=RELAY+'?target='+encodeURIComponent(target);
+  try{ws=new WebSocket(full,'obswebsocket.json')}catch(e){return $('#msg').textContent='주소 형식이 올바르지 않아요.'}
   ws.onmessage=e=>onMsg(JSON.parse(e.data),pw);
   ws.onclose=e=>{
     clearInterval(timer);clearInterval(ptimer);Object.values(pend).forEach(p=>p.rej(new Error('연결 끊김')));pend={};
@@ -476,7 +482,7 @@ function onEvent(d){
 }
 
 $('#go').onclick=connect;
-$('#pw').onkeydown=$('#url').onkeydown=e=>{if(e.key==='Enter')connect()};
+$('#pw').onkeydown=$('#addr').onkeydown=$('#port').onkeydown=e=>{if(e.key==='Enter')connect()};
 $('#bye').onclick=()=>{ready=false;ws&&ws.close();$('#msg').textContent=''};
 $('#nav').onclick=e=>{const b=e.target.closest('button');const t=b&&b.dataset.t;if(!t)return;
   document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
@@ -503,7 +509,7 @@ $('#rsend').onclick=async()=>{
   try{data=$('#rdata').value.trim()?JSON.parse($('#rdata').value):{}}catch{return out.textContent='JSON 형식이 올바르지 않아요.'}
   try{out.textContent=JSON.stringify(await req($('#rtype').value.trim(),data),null,2)}catch(e){out.textContent='오류: '+e.message}
 };
-try{$('#url').value=localStorage.getItem('obsUrl')||''}catch{}
+try{$('#addr').value=localStorage.getItem('obsAddr')||'';$('#port').value=localStorage.getItem('obsPort')||''}catch{}
 </script>
 </body>
 </html>
